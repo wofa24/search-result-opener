@@ -118,6 +118,41 @@
       border-color: #0078d4;
     }
 
+    input[type="text"] {
+      width: 240px;
+      padding: 7px 10px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 13px;
+      transition: border-color 0.2s;
+    }
+
+    input[type="text"]:focus {
+      outline: none;
+      border-color: #0078d4;
+    }
+
+    input[type="text"]:disabled {
+      background: #f5f5f5;
+      color: #aaa;
+      cursor: not-allowed;
+    }
+
+    .switch-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      color: #555;
+    }
+
+    .switch-label input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+    }
+
     .shortcut-info {
       background: #f0f7ff;
       border: 1px solid #b3d9ff;
@@ -225,7 +260,7 @@
 <body>
   <div class="page-header">
     <h1>⚙️ 插件设置</h1>
-    <p>搜索结果批量打开器 · 快捷键配置</p>
+    <p>搜索结果批量打开器 · 快捷键与截图保存设置</p>
   </div>
 
   <div class="container">
@@ -270,8 +305,57 @@
         <div class="save-status" id="saveStatus"></div>
       </div>
     </div>
+
+    <!-- 截图保存设置 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="icon">🖼️</span>
+        <h2>截图保存设置</h2>
+      </div>
+      <div class="card-body">
+        <div class="setting-row">
+          <div class="setting-label">
+            <div class="title">免弹窗极速保存</div>
+            <div class="desc">不弹出「另存为」窗口，直接静默保存（连续截图时效率更高）</div>
+          </div>
+          <div class="setting-control">
+            <label class="switch-label">
+              <input type="checkbox" id="silentDownload">
+              <span>启用</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-label">
+            <div class="title">自动归档子文件夹名称</div>
+            <div class="desc">相对于系统默认下载目录，例如 SearchCaptures；留空则直接保存在下载根目录</div>
+          </div>
+          <div class="setting-control">
+            <input type="text" id="downloadSubfolder" placeholder="SearchCaptures" maxlength="60">
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-label">
+            <div class="title">按料号再建子目录</div>
+            <div class="desc">开启免弹窗且当前截图有料号时，路径自动组织为 [子文件夹]/[料号]/[文件名]</div>
+          </div>
+          <div class="setting-control">
+            <label class="switch-label">
+              <input type="checkbox" id="groupByPartNumber">
+              <span>启用</span>
+            </label>
+          </div>
+        </div>
+
+        <button class="btn-save" id="saveCaptureBtn">💾 保存截图设置</button>
+        <div class="save-status" id="captureSaveStatus"></div>
+      </div>
+    </div>
   </div>
 
+  <script src="shared/search-core.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

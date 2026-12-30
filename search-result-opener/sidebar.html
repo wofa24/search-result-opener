@@ -10,7 +10,10 @@
   <div class="sidebar-container">
     <div class="header">
       <h3>搜索结果导航</h3>
-      <button id="closeBtn" class="close-btn" title="关闭侧边栏">×</button>
+      <div class="header-actions">
+        <button id="openOptionsBtn" class="gear-btn" title="打开扩展设置">⚙️</button>
+        <button id="closeBtn" class="close-btn" title="关闭侧边栏">×</button>
+      </div>
     </div>
     
     <div class="info-section">
@@ -40,10 +43,6 @@
         <span>📷</span>
         <span>保存截图</span>
       </button>
-      <button id="pngCaptureBtn" class="nav-btn png-capture-btn" title="框选区域截图并编辑，可擦除线条">
-        <span>✂️</span>
-        <span>PNG截图</span>
-      </button>
       <button id="closeUnpinnedBtn" class="nav-btn close-unpinned-btn" title="关闭所有未标记旗帜的页面">
         <span>🗑️</span>
         <span>关闭未标记</span>
@@ -59,6 +58,8 @@
     </div>
   </div>
   
+  <script src="shared/search-core.js"></script>
+  <script src="inject/capture-element.js"></script>
   <script src="sidebar.js"></script>
 </body>
 </html>

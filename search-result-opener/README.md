@@ -1,6 +1,6 @@
 # 搜索结果批量打开器
 
-> Chrome 扩展 · 版本 3.7.1
+> Chrome 扩展 · 版本 3.8.0
 
 在 Bing / Google 搜索结果页一键批量打开前 N 个链接，配合侧边栏导航快速浏览、截图保存。
 
@@ -28,8 +28,11 @@
 - 📷 **保存截图** — 鼠标悬停显示蓝色遮罩 + 元素信息浮层（标签名 / 类名 / 像素尺寸），**滚轮或 ↑↓** 键切换父/子 DOM 层级，单击保存：
   - 图片 / Canvas / 视频元素直接提取像素数据
   - 非媒体元素优先提取 CSS 背景图，失败则用浏览器原生 `captureVisibleTab` 截图并裁剪到元素区域，任意网页均可成功
+- ✂️ **区域框选截图** — 截图模式按 `R` 切换区域模式，拖拽框选矩形区域保存
+- 🗂️ **截图自动归档** — 设置页可开启「免弹窗极速保存」，按子文件夹 + 料号自动整理截图
 - ↑↓ **导航按钮** — 在页面间前后切换
 - 🔄 **自动刷新** — 每 3 秒同步标签页状态，当前页面自动高亮居中
+- ⚙️ **设置入口** — 弹窗与侧边栏右上角齿轮按钮一键打开扩展设置页
 
 ---
 
@@ -89,18 +92,21 @@
 
 ```
 search-result-opener/
-├── manifest.json                     # 插件配置（权限、命令、content scripts）
+├── manifest.json                     # 插件配置（权限、命令、content scripts、options_ui）
 ├── popup.html / popup.css / popup.js       # 插件弹窗 UI
-├── sidebar.html / sidebar.css / sidebar.js # 侧边栏导航
-├── background.js                     # Service Worker（标签页管理、多页提取、下载）
-├── options.html / options.js         # 独立设置页
+├── sidebar.html / sidebar.css / sidebar.js # 侧边栏导航（截图会话管理）
+├── background.js                     # Service Worker（标签页管理、多页提取、截图下载归档）
+├── options.html / options.js         # 独立设置页（快捷键 / 截图保存设置）
 ├── README.md                         # 本文件
 ├── 安装说明.md                       # Edge 浏览器安装图文指南
+├── shared/
+│   └── search-core.js                # 单一数据源：料号解析 / 文件名清洗 / 搜索URL / 结果提取
+├── inject/
+│   └── capture-element.js            # 元素/区域捕捉器（注入目标标签页执行）
 ├── content-scripts/
 │   ├── common.js                     # 内容脚本通用消息处理
 │   ├── bing.js                       # Bing 搜索词提取 + 结果链接提取
-│   ├── google.js                     # Google 搜索词提取 + 结果链接提取
-│   └── thumbnail-panel.js            # 缩略图导航面板（未启用）
+│   └── google.js                     # Google 搜索词提取 + 结果链接提取
 └── icons/
     ├── icon16.png
     ├── icon48.png
@@ -110,6 +116,16 @@ search-result-opener/
 ---
 
 ## 📝 更新日志
+
+### v3.8.0 (2026-12)
+- 🧩 **单一数据源重构**：新增 `shared/search-core.js`，料号解析 / 文件名清洗 / 搜索分页 URL / 结果提取统一收敛，修复切换分组后标旗丢失
+- 🔍 **提取器统一**：Google / Bing 结果提取合并为同一实现，并修复 Bing 跳转链接未解码导致打开的仍是中转页
+- 🔁 **后台多页提取保活**：Service Worker 在多页提取期间定时唤醒，避免中途休眠导致提取中断
+- 🧹 **侧边栏防抖零闪烁**：列表刷新改为防抖调度，切换页面时不再闪烁
+- 📷 **截图免弹窗按料号归档**：设置页新增「免弹窗极速保存」「自动归档子文件夹」「按料号再建子目录」
+- ⚙️ **设置入口打通**：弹窗与侧边栏新增齿轮按钮，直接打开扩展设置页
+- 🧱 **代码拆分**：`sidebar.js` 由 1922 行瘦身至约 700 行，元素截图注入逻辑拆分为 `inject/capture-element.js`
+- 🛡️ **健壮性加固**：截图降级链路不再静默吞错，失败原因聚合输出；修复截图模式孤儿监听（切页 / 刷新 / 关闭自动清理）
 
 ### v3.7.1 (2026-06)
 - 🔧 **批量打开图片链接修复**：选择器去掉 `a[href]` 后备，只提取 `<h2>`/`<h3>` 内的网页链接，Bing 商品图片缩略图不再混入结果

@@ -43,21 +43,29 @@ body {
   font-weight: 600;
 }
 
-.options-btn {
-  background: none;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  padding: 4px 8px;
-  cursor: pointer;
+/* 设置入口（齿轮） */
+.gear-btn {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #0078d4;
   font-size: 16px;
-  color: #666;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   transition: all 0.2s;
 }
 
-.options-btn:hover {
-  background: #e3f2fd;
-  border-color: #0078d4;
-  color: #0078d4;
+.gear-btn:hover {
+  background: #f0f7ff;
+  border-color: #b3d9ff;
+  transform: rotate(30deg);
 }
 
 /* 可滚动内容区 */

@@ -1,26 +1,17 @@
 {
   "manifest_version": 3,
   "name": "搜索结果批量打开器",
-  "version": "3.7.1",
+  "version": "3.8.0",
   "description": "一键打开Bing/Google搜索结果的前N个链接，支持侧边栏导航和标签页分组",
   "permissions": [
     "tabs",
     "tabGroups",
-    "sidePanel",
-    "activeTab",
     "storage",
+    "sidePanel",
     "scripting",
     "downloads"
   ],
-  "host_permissions": [
-    "<all_urls>",
-    "https://www.bing.com/*",
-    "https://www.google.com/*",
-    "https://cn.bing.com/*",
-    "https://www.google.com.hk/*",
-    "http://*/*",
-    "https://*/*"
-  ],
+  "host_permissions": ["<all_urls>"],
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
@@ -31,6 +22,10 @@
   },
   "side_panel": {
     "default_path": "sidebar.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   },
   "background": {
     "service_worker": "background.js"

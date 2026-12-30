@@ -1,37 +1,27 @@
-// 从搜索词解析料号和供应商：
-// - 恰好 2 个词 → 第1个=料号，第2个=供应商
-// - 3+ 个词且最后一个词含中文(CJK)字符 → 最后一个词=供应商，前面=料号（如 "cer 001 100 三菱"）
-// - 其余情况（1 个词 或 3+ 个纯英文/数字词）→ 整体作为料号
-function parsePartAndSupplier(query) {
-  const trimmed = query.trim();
-  const words = trimmed.split(/\s+/).filter(Boolean);
-  if (words.length === 2) {
-    return { partNumber: words[0], supplier: words[1] };
-  }
-  if (words.length >= 3) {
-    const lastWord = words[words.length - 1];
-    // 检测最后一个词是否包含中文/日文/韩文字符
-    const hasCJK = /[一-鿿㐀-䶿぀-ゟ゠-ヿ가-힯]/.test(lastWord);
-    if (hasCJK) {
-      return { partNumber: words.slice(0, -1).join(" "), supplier: lastWord };
-    }
-  }
-  return { partNumber: trimmed, supplier: "" };
-}
+// 页面级缓存：用于在点击事件同步栈内触发 sidePanel.open（用户手势保护）
+let currentWindowId = null;
+let activeTabId = null;
 
 // 页面加载时初始化
 document.addEventListener("DOMContentLoaded", async () => {
+  await cacheActiveTab();
   await loadSearchInfo();
   await loadHistory();
-  checkFeatureAvailability();
   await loadQuickOpenCount();
   await loadCurrentShortcut();
   setupEventListeners();
 });
 
-// 检测功能可用性（createGroup 始终为 true，无需 UI 控制）
-function checkFeatureAvailability() {
-  // 保留函数以兼容调用，无实际逻辑
+// 缓存当前窗口与活跃标签页
+async function cacheActiveTab() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTabId = tab ? tab.id : null;
+    currentWindowId = tab && tab.windowId != null ? tab.windowId : null;
+  } catch (e) {
+    activeTabId = null;
+    currentWindowId = null;
+  }
 }
 
 // 加载当前快捷键显示
@@ -69,7 +59,7 @@ async function loadSearchInfo() {
         const urlObj = new URL(tab.url);
         const q = urlObj.searchParams.get("q");
         if (q && q.trim()) {
-          const { partNumber, supplier } = parsePartAndSupplier(q);
+          const { partNumber, supplier } = SearchCore.parsePartAndSupplier(q);
           document.getElementById("partNumber").value = partNumber;
           document.getElementById("supplier").value = supplier;
           filled = true;
@@ -85,9 +75,8 @@ async function loadSearchInfo() {
           (response) => {
             if (chrome.runtime.lastError) return;
             if (response && response.query) {
-              const { partNumber, supplier } = parsePartAndSupplier(
-                response.query,
-              );
+              const { partNumber, supplier } =
+                SearchCore.parsePartAndSupplier(response.query);
               document.getElementById("partNumber").value = partNumber;
               document.getElementById("supplier").value = supplier;
             }
@@ -149,6 +138,14 @@ function setupEventListeners() {
       chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
     });
   }
+
+  // 打开扩展设置页（齿轮按钮）
+  const openOptionsBtn = document.getElementById("openOptionsBtn");
+  if (openOptionsBtn) {
+    openOptionsBtn.addEventListener("click", () => {
+      chrome.runtime.openOptionsPage();
+    });
+  }
 }
 
 // 加载快捷键打开数量设置
@@ -168,6 +165,8 @@ function getSelectedCount() {
 }
 
 // 处理确认按钮点击
+// 多页提取已全部收敛到 background.js：这里只负责发起后台任务，
+// 即使 Popup 立即关闭，后台仍会稳定跑完提取与建组。
 async function handleConfirm() {
   const partNumber = document.getElementById("partNumber").value.trim();
   const supplier = document.getElementById("supplier").value.trim();
@@ -183,46 +182,60 @@ async function handleConfirm() {
   // 侧边栏始终自动打开
   const openSidebar = true;
 
-  saveHistory(partNumber, supplier);
-
   const btn = document.getElementById("confirmBtn");
   btn.disabled = true;
 
+  // —— 用户手势保护：必须在任何 await 之前同步调用 sidePanel.open ——
+  if (
+    openSidebar &&
+    currentWindowId != null &&
+    chrome.sidePanel &&
+    chrome.sidePanel.open
+  ) {
+    chrome.sidePanel.open({ windowId: currentWindowId }).catch(() => {});
+  }
+
   try {
-    const searchQuery = buildSearchQuery(partNumber, supplier);
     const searchEngine = document.getElementById("searchEngine").value;
-    const searchUrl = buildSearchUrl(searchEngine, searchQuery);
+    const searchQuery = buildSearchQuery(partNumber, supplier);
+    // pageIndex 统一 0-based（0 = 第 1 页）
+    const searchUrl = SearchCore.buildSearchPageUrl(searchEngine, searchQuery, 0);
 
-    showStatus("正在发起搜索...", "info");
+    await saveHistory(partNumber, supplier);
+    showStatus("已提交后台处理，正在提取结果...", "info");
 
-    const [currentTab] = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-    });
-    let automateTab;
-    let shouldClose = false;
-
-    // 优先复用当前标签页导航到搜索URL，避免新建active标签页导致popup失焦关闭
-    // 这样点击一次"确认打开"即可完成 搜索→提取→批量打开 的完整流程
-    try {
-      automateTab = await chrome.tabs.update(currentTab.id, { url: searchUrl });
-      shouldClose = false;
-    } catch (e) {
-      // 当前标签页无法导航（如chrome://特权页面），新建后台标签页
-      automateTab = await chrome.tabs.create({ url: searchUrl, active: false });
-      shouldClose = false;
-    }
-
-    await waitForTabAndAutomate(
-      automateTab.id,
-      partNumber,
-      supplier,
-      count,
-      createGroup,
-      openSidebar,
-      shouldClose,
-      searchUrl,
-      searchEngine,
+    chrome.runtime.sendMessage(
+      {
+        action: "runSearchAndOpen",
+        tabId: activeTabId,
+        searchUrl: searchUrl,
+        count: count,
+        partNumber: partNumber,
+        supplier: supplier,
+        searchEngine: searchEngine,
+        createGroup: createGroup,
+        openSidebar: openSidebar,
+      },
+      (response) => {
+        if (chrome.runtime.lastError) {
+          showStatus("后台错误: " + chrome.runtime.lastError.message, "error");
+          btn.disabled = false;
+          return;
+        }
+        if (response && response.success) {
+          showStatus(`成功提取 ${response.count} 条结果`, "success");
+          setTimeout(() => window.close(), 800);
+        } else {
+          const reason = response && response.reason;
+          showStatus(
+            reason === "no-results"
+              ? "未能发现有效结果，请手动检查"
+              : "处理失败，请重试",
+            "error",
+          );
+          btn.disabled = false;
+        }
+      },
     );
   } catch (error) {
     showStatus("发生错误: " + error.message, "error");
@@ -230,182 +243,7 @@ async function handleConfirm() {
   }
 }
 
-// 等待标签页加载完成
-function waitTabReady(id, timeout = 20000, extraDelay = 800) {
-  return new Promise((res) => {
-    const startTime = Date.now();
-    const check = async () => {
-      if (Date.now() - startTime > timeout) return res(null);
-      try {
-        const t = await chrome.tabs.get(id);
-        if (t.status === "complete") {
-          setTimeout(() => res(t), extraDelay);
-        } else {
-          setTimeout(check, 300);
-        }
-      } catch (e) {
-        res(null);
-      }
-    };
-    check();
-  });
-}
-
-// 构建翻页URL
-function buildPageUrl(baseUrl, engine, page) {
-  const originUrl = new URL(baseUrl);
-  if (engine === "bing") {
-    const q = originUrl.searchParams.get("q") || "";
-    const newUrl = new URL("https://www.bing.com/search");
-    newUrl.searchParams.set("q", q);
-    if (page > 1) newUrl.searchParams.set("first", String((page - 1) * 10 + 1));
-    return newUrl.toString();
-  } else {
-    const q = originUrl.searchParams.get("q") || "";
-    const newUrl = new URL("https://www.google.com/search");
-    newUrl.searchParams.set("q", q);
-    newUrl.searchParams.set("num", "10");
-    if (page > 1) newUrl.searchParams.set("start", String((page - 1) * 10));
-    return newUrl.toString();
-  }
-}
-
-// 用 executeScript 直接注入提取代码
-async function extractFromTabDirect(tabId, engine) {
-  try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tabId },
-      func: (eng) => {
-        const links = [];
-        let items = [];
-        if (eng === "bing") {
-          items = Array.from(
-            document.querySelectorAll("#b_results .b_algo, .b_algo"),
-          );
-        } else {
-          const candidates = document.querySelectorAll(
-            "#rso .g, #search .g, .g",
-          );
-          candidates.forEach((el) => {
-            if (el.closest(".g") === el) items.push(el);
-          });
-        }
-        for (const item of items) {
-          const anchor = item.querySelector("h2 a, h3 a");
-          if (!anchor || !anchor.href) continue;
-          const url = anchor.href;
-          if (!url.startsWith("http")) continue;
-          if (
-            url.includes("bing.com/search") ||
-            url.includes("bing.com/aclick") ||
-            url.includes("google.com/search") ||
-            url.includes("google.com/aclk") ||
-            url.includes("microsoft.com") ||
-            url.includes("googleadservices.com")
-          )
-            continue;
-          const titleEl = item.querySelector("h2, h3") || anchor;
-          const title = titleEl.textContent.trim();
-          if (title.length < 2) continue;
-          links.push({
-            url,
-            title,
-            favIconUrl: `https://www.google.com/s2/favicons?sz=64&domain=${new URL(url).hostname}`,
-          });
-        }
-        return links;
-      },
-      args: [engine],
-    });
-    return results[0].result || [];
-  } catch (e) {
-    console.error("executeScript error:", e);
-    return [];
-  }
-}
-
-// 核心功能：多页提取
-async function waitForTabAndAutomate(
-  tabId,
-  partNumber,
-  supplier,
-  count,
-  createGroup,
-  openSidebar,
-  shouldCloseOnFinish = false,
-  searchUrl = "",
-  engine = "bing",
-) {
-  return new Promise(async (resolve) => {
-    const currentTab = await waitTabReady(tabId);
-    if (!currentTab) {
-      showStatus("搜索页面加载超时", "error");
-      document.getElementById("confirmBtn").disabled = false;
-      return resolve();
-    }
-
-    const baseUrl = searchUrl || currentTab.url;
-    const allLinks = [];
-    let page = 1;
-    const maxPages = 5;
-
-    showStatus(`正在提取第 ${page} 页...`, "info");
-
-    while (allLinks.length < count && page <= maxPages) {
-      if (page > 1) {
-        const pageUrl = buildPageUrl(baseUrl, engine, page);
-        await chrome.tabs.update(tabId, { url: pageUrl });
-        await new Promise((r) => setTimeout(r, 600));
-        const ready = await waitTabReady(tabId, 20000);
-        if (!ready) break;
-        showStatus(
-          `正在提取第 ${page} 页（已有 ${allLinks.length} 条）...`,
-          "info",
-        );
-      }
-      const pageLinks = await extractFromTabDirect(tabId, engine);
-      if (pageLinks.length === 0) break;
-      for (const link of pageLinks) {
-        allLinks.push(link);
-        if (allLinks.length >= count) break;
-      }
-      page++;
-    }
-
-    if (allLinks.length > 0) {
-      showStatus(`成功提取 ${allLinks.length} 条结果`, "success");
-      chrome.runtime.sendMessage(
-        {
-          action: "openLinks",
-          links: allLinks.slice(0, count),
-          partNumber,
-          supplier,
-          searchEngine: engine,
-          createGroup,
-          openSidebar,
-        },
-        () => {
-          if (shouldCloseOnFinish) chrome.tabs.remove(tabId).catch(() => {});
-          window.close();
-          resolve();
-        },
-      );
-    } else {
-      showStatus("未能发现有效结果，请手动检查", "error");
-      document.getElementById("confirmBtn").disabled = false;
-      resolve();
-    }
-  });
-}
-
-// 构建 URL
-function buildSearchUrl(engine, query) {
-  const q = encodeURIComponent(query);
-  if (engine === "google") return `https://www.google.com/search?q=${q}&num=10`;
-  return `https://www.bing.com/search?q=${q}`;
-}
-
-// 构建 Search Query
+// 构建 Search Query（仅保留 Popup 的界面选项：完全匹配 / 文件格式）
 function buildSearchQuery(p, s) {
   const exact = document.getElementById("exactMatch").checked;
   const f = document.getElementById("fileType").value;
